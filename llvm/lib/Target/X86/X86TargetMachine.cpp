@@ -116,6 +116,7 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   initializeX86DAGToDAGISelLegacyPass(PR);
   initializeX86ArgumentStackSlotPassPass(PR);
   initializeX86SandboxPassPass(PR);
+  initializeX86SandboxPreparePass(PR);
   initializeX86AsmPrinterPass(PR);
   initializeX86FixupInstTuningLegacyPass(PR);
   initializeX86FixupVectorConstantsLegacyPass(PR);
@@ -233,6 +234,9 @@ X86TargetMachine::getSubtargetImpl(const Function &F) const {
   Attribute TuneAttr = F.getFnAttribute("tune-cpu");
   Attribute FSAttr = F.getFnAttribute("target-features");
   Attribute Sandboxed = F.getFnAttribute("sandboxed");
+  // Embedded LLVM clients can enable sandboxing with module flags alone.
+  if (!Sandboxed.isValid() && isGraalOSSandboxedFunction(F))
+    Sandboxed = Attribute::get(F.getContext(), "sandboxed");
 
   StringRef CPU =
       CPUAttr.isValid() ? CPUAttr.getValueAsString() : (StringRef)TargetCPU;
@@ -276,6 +280,10 @@ X86TargetMachine::getSubtargetImpl(const Function &F) const {
       RequiredVectorWidth = Width;
     }
   }
+
+  // Sandbox restrictions affect instruction selection and spill folding.
+  if (Sandboxed.isValid())
+    Key += "sandboxed:";
 
   // Add CPU to the Key.
   Key += CPU;
@@ -552,6 +560,8 @@ void X86PassConfig::addPreRegAlloc() {
     addPass(createX86PreTileConfigLegacyPass());
   else
     addPass(createX86FastPreTileConfigLegacyPass());
+
+  addPass(createX86SandboxPreparePass());
 }
 
 void X86PassConfig::addMachineSSAOptimization() {

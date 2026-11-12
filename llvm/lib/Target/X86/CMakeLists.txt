@@ -87,6 +87,7 @@ set(sources
   X86WinEHUnwindV2.cpp
   X86InsertWait.cpp
   X86SandboxPass.cpp
+  X86SandboxPrepare.cpp
   GISel/X86CallLowering.cpp
   GISel/X86InstructionSelector.cpp
   GISel/X86LegalizerInfo.cpp
