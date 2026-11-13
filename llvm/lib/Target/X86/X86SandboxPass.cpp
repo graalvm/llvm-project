@@ -193,9 +193,9 @@ static void insertSWCFIpattern(MachineBasicBlock &MBB, MachineBasicBlock::iterat
     Register CompareReg = r11IsBase ? X86::R12 : X86::R11;
 
     if (r11IsBase || preserveR11) {
-        // r11IsBase==true means that R12 is used as CompareReg. It must be saved as it is not a temporary register 
-        // as opposed to R11. R11 is saved only if indicated by preserveR11 (i.e. for indirect jumps only except a return one).
-        BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH64r)).addReg(CompareReg);
+      // R12 must be saved when R11 holds the target. Otherwise preserve
+      // R11 for branches and calls that use it to pass an argument.
+      BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH64r)).addReg(CompareReg);
     }
 
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV64rr)).addReg(CompareReg).addReg(BranchTargetReg);
@@ -291,7 +291,13 @@ bool X86SandboxPass::runOnMachineFunction(
                     }
 #endif
 
-                    insertSWCFIpattern(MBB, MBBI, DL, TII, Base.getReg().id(), trapMBB, !MBBI->getDesc().isCall());
+                    // Some calling conventions, including preserve_none, use
+                    // R11 or a subregister for arguments. Restore it before
+                    // the transfer instead of treating it as call-clobbered.
+                    bool PreserveR11 =
+                        !MBBI->isCall() || MBBI->readsRegister(X86::R11, &RI);
+                    insertSWCFIpattern(MBB, MBBI, DL, TII, Base.getReg().id(),
+                                       trapMBB, PreserveR11);
                 }
 
                 if (SandboxCFIMode == SandboxModeEnum::HWCFI) {
