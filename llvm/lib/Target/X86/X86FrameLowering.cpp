@@ -44,6 +44,9 @@ STATISTIC(NumFrameExtraProbe,
           "Number of extra stack probes generated in prologue");
 STATISTIC(NumFunctionUsingPush2Pop2, "Number of functions using push2/pop2");
 
+// Shared with the late sandbox emitter.
+bool isSandboxCFI();
+
 using namespace llvm;
 
 X86FrameLowering::X86FrameLowering(const X86Subtarget &STI,
@@ -1215,6 +1218,11 @@ void X86FrameLowering::emitStackProbeCall(
     // as it is scratch in all supported calling conventions.
     BuildMI(MBB, MBBI, DL, TII.get(X86::MOV64ri), X86::R11)
         .addExternalSymbol(MF.createExternalSymbolName(Symbol));
+    // This call is created after register allocation, so the early sandbox
+    // preparation pass cannot see it. Preserve the same target invariant here.
+    if (isSandboxCFI())
+      BuildMI(MBB, MBBI, DL, TII.get(X86::X86_sandboxcfi), X86::R11)
+          .addReg(X86::R11);
     CI = BuildMI(MBB, MBBI, DL, TII.get(CallOp)).addReg(X86::R11);
   } else {
     CI = BuildMI(MBB, MBBI, DL, TII.get(CallOp))

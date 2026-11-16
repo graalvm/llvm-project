@@ -1,0 +1,60 @@
+# RUN: llc -run-pass=x86-sandbox-prepare -verify-machineinstrs %s -o - | FileCheck %s --implicit-check-not='srcop: 1000000'
+# A memory target must be loaded once, then passed through the preparation
+# pseudo. Tail calls must retain their narrower register-class constraint.
+# Debug substitutions must preserve the shifted register definitions; the
+# special memory-operand number (1000000) cannot be a substitution source.
+# CHECK: "has-cfi"="true"
+# CHECK-LABEL: name: memory_call
+# CHECK: debugValueSubstitutions:
+# CHECK: srcinst: 1, srcop: 9, dstinst: [[CALLID:[0-9]+]], dstop: 5
+# CHECK-NEXT: {{.*}}srcinst: 1, srcop: 10, dstinst: [[CALLID]], dstop: 6
+# CHECK-NEXT: {{.*}}srcinst: 1, srcop: 11, dstinst: [[CALLID]], dstop: 7
+# CHECK: [[LOADED:%[0-9]+]]:gr64 = MOV64rm
+# CHECK-NEXT: [[PREPARED:%[0-9]+]]:gr64 = X86_sandboxcfi [[LOADED]]
+# CHECK-NEXT: CALL64r [[PREPARED]]{{.*}}debug-instr-number [[CALLID]]
+# CHECK-LABEL: name: memory_tail_call
+# CHECK: [[TAILLOADED:%[0-9]+]]:gr64 = MOV64rm
+# CHECK-NEXT: [[TAILPREPARED:%[0-9]+]]:gr64_tc = X86_sandboxcfi [[TAILLOADED]]
+# CHECK-NEXT: TCRETURNri64 [[TAILPREPARED]]
+
+--- |
+  target triple = "x86_64-unknown-linux-musl_swcfi"
+  !llvm.module.flags = !{!0}
+  !0 = !{i32 1, !"SandboxModeSWCFI", i32 1}
+  declare i64 @external_target(i64) nonlazybind
+  define i64 @memory_call(i64 %value) {
+    %result = call i64 @external_target(i64 %value)
+    ret i64 %result
+  }
+  define i64 @memory_tail_call(i64 %value) {
+    %result = tail call i64 @external_target(i64 %value)
+    ret i64 %result
+  }
+...
+---
+name: memory_call
+tracksRegLiveness: true
+body: |
+  bb.0 (%ir-block.0):
+    liveins: $rdi
+
+    %0:gr64 = COPY $rdi
+    ADJCALLSTACKDOWN64 0, 0, 0, implicit-def dead $rsp, implicit-def dead $eflags, implicit-def dead $ssp, implicit $rsp, implicit $ssp
+    $rdi = COPY %0
+    CALL64m $rip, 1, $noreg, target-flags(x86-gotpcrel) @external_target, $noreg, csr_64, implicit $rsp, implicit $ssp, implicit $rdi, implicit-def $rsp, implicit-def $ssp, implicit-def $rax, debug-instr-number 1 :: (load (s64) from got)
+    ADJCALLSTACKUP64 0, 0, implicit-def dead $rsp, implicit-def dead $eflags, implicit-def dead $ssp, implicit $rsp, implicit $ssp
+    %1:gr64 = COPY $rax
+    $rax = COPY %1
+    RET 0, $rax
+...
+---
+name: memory_tail_call
+tracksRegLiveness: true
+body: |
+  bb.0 (%ir-block.0):
+    liveins: $rdi
+
+    %0:gr64 = COPY $rdi
+    $rdi = COPY %0
+    TCRETURNmi64 $rip, 1, $noreg, target-flags(x86-gotpcrel) @external_target, $noreg, 0, csr_64, implicit $rsp, implicit $ssp, implicit $rdi :: (load (s64) from got)
+...
