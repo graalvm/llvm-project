@@ -1,5 +1,5 @@
 local fast_machine = {
-    capabilities +: ["!x82_16_367", "!e5_2650v2", "!e5_2630v3", "!x52", "manycores", "ram72gb"]
+    capabilities+: ["builder"]
 };
 
 local mx = {
